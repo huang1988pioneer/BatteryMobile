@@ -26,6 +26,11 @@ class BatteryViewModel(application: Application, private val dao: ChargingSessio
         SharingStarted.WhileSubscribed(5_000),
         emptyList(),
     )
+    val cycleCount: StateFlow<Int> = dao.observeCycleCount().stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        0,
+    )
 
     init {
         viewModelScope.launch {

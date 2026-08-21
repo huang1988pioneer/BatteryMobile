@@ -35,6 +35,9 @@ interface ChargingSessionDao {
     @Update
     suspend fun update(session: ChargingSessionEntity)
 
+    @Query("SELECT COUNT(*) FROM charging_sessions WHERE endTime IS NOT NULL")
+    fun observeCycleCount(): Flow<Int>
+
     @Query("DELETE FROM charging_sessions")
     suspend fun deleteAll()
 }
