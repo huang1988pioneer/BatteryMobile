@@ -57,9 +57,7 @@ class BatteryMonitor(private val context: Context) {
         val chargeRemaining = if (android.os.Build.VERSION.SDK_INT >= 28) {
             batteryManager.computeChargeTimeRemaining().takeIf { it >= 0 }
         } else null
-        val cycleCount = if (android.os.Build.VERSION.SDK_INT >= 35) {
-            intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1).takeUnless { it <= 0 }
-        } else null
+        val cycleCount = readCycleCount(intent)
         return BatterySnapshot(
             level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0),
             isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
@@ -95,6 +93,26 @@ class BatteryMonitor(private val context: Context) {
         BatteryManager.BATTERY_PLUGGED_USB -> "USB"
         BatteryManager.BATTERY_PLUGGED_WIRELESS -> "無線充電"
         else -> "未連接"
+    }
+
+    /**
+     * 取得電池循環次數，依優先順序嘗試：
+     * 1. Android 15+ 標準 API（EXTRA_CYCLE_COUNT）
+     * 2. sysfs 節點（Samsung 及多數 OEM 裝置，不需 root）
+     */
+    private fun readCycleCount(intent: Intent): Int? {
+        // 1. Android 15+ 標準 API
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val fromIntent = intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
+            if (fromIntent > 0) return fromIntent
+        }
+        // 2. sysfs fallback（Samsung / 多數 OEM）
+        return try {
+            val raw = java.io.File("/sys/class/power_supply/battery/cycle_count").readText().trim().toInt()
+            raw.takeIf { it > 0 }
+        } catch (_: Exception) {
+            null
+        }
     }
 }
 
