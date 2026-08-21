@@ -29,6 +29,8 @@ data class BatterySnapshot(
     val chargerType: String = "未連接",
     val technology: String = "—",
     val chargeTimeRemainingMillis: Long? = null,
+    /** 硬體電池循環次數；null 表示裝置不支援 */
+    val cycleCount: Int? = null,
 )
 
 class BatteryMonitor(private val context: Context) {
@@ -55,6 +57,9 @@ class BatteryMonitor(private val context: Context) {
         val chargeRemaining = if (android.os.Build.VERSION.SDK_INT >= 28) {
             batteryManager.computeChargeTimeRemaining().takeIf { it >= 0 }
         } else null
+        val cycleCount = if (android.os.Build.VERSION.SDK_INT >= 35) {
+            intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1).takeUnless { it <= 0 }
+        } else null
         return BatterySnapshot(
             level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0),
             isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
@@ -72,6 +77,7 @@ class BatteryMonitor(private val context: Context) {
             chargerType = chargerLabel(plugged),
             technology = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "—",
             chargeTimeRemainingMillis = chargeRemaining,
+            cycleCount = cycleCount,
         )
     }
 

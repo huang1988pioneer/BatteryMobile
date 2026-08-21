@@ -65,7 +65,6 @@ import kotlin.math.max
 fun BatteryApp(viewModel: BatteryViewModel) {
     val battery by viewModel.battery.collectAsStateWithLifecycle()
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
-    val cycleCount by viewModel.cycleCount.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(0) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -87,14 +86,14 @@ fun BatteryApp(viewModel: BatteryViewModel) {
         },
     ) { padding ->
         AnimatedContent(targetState = tab, label = "tab") { selected ->
-            if (selected == 0) HomeScreen(battery, sessions, cycleCount, Modifier.padding(padding))
+            if (selected == 0) HomeScreen(battery, sessions, Modifier.padding(padding))
             else HistoryScreen(sessions, viewModel::clearHistory, Modifier.padding(padding))
         }
     }
 }
 
 @Composable
-private fun HomeScreen(battery: BatterySnapshot, sessions: List<ChargingSessionEntity>, cycleCount: Int, modifier: Modifier = Modifier) {
+private fun HomeScreen(battery: BatterySnapshot, sessions: List<ChargingSessionEntity>, modifier: Modifier = Modifier) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
@@ -114,7 +113,7 @@ private fun HomeScreen(battery: BatterySnapshot, sessions: List<ChargingSessionE
         item { BatteryHero(battery) }
         item { LastChargeCard(sessions.firstOrNull { it.endTime != null }) }
         item { Text("即時數據", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        item { MetricsGrid(battery, cycleCount) }
+        item { MetricsGrid(battery) }
         item {
             Text(
                 "裝置提供的電流與預估時間可能因廠牌而異。充電歷史會從安裝本 App 後開始記錄。",
@@ -194,7 +193,7 @@ private fun LastChargeCard(session: ChargingSessionEntity?) {
 }
 
 @Composable
-private fun MetricsGrid(battery: BatterySnapshot, cycleCount: Int) {
+private fun MetricsGrid(battery: BatterySnapshot) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MetricCard("溫度", "%.1f °C".format(battery.temperatureCelsius), Icons.Rounded.Thermostat, Modifier.weight(1f))
@@ -205,7 +204,12 @@ private fun MetricsGrid(battery: BatterySnapshot, cycleCount: Int) {
             MetricCard("電池技術", battery.technology, Icons.Rounded.Battery5Bar, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("循環次數", "$cycleCount 次", Icons.Rounded.History, Modifier.weight(1f))
+            MetricCard(
+                "循環次數",
+                battery.cycleCount?.let { "$it 次" } ?: "不支援",
+                Icons.Rounded.History,
+                Modifier.weight(1f),
+            )
             MetricCard("充電方式", battery.chargerType, Icons.Rounded.Bolt, Modifier.weight(1f))
         }
     }
