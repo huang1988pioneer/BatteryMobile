@@ -31,3 +31,16 @@
 ```
 
 Debug APK 會輸出到 `app/build/outputs/apk/debug/app-debug.apk`。
+
+## iOS release
+
+`iOS/` 是對應的原生 SwiftUI 版本，最低支援 iOS 16。iOS 限制一般 App 只能讀取電量及充電狀態，因此不會提供 Android 版的電流、電壓與溫度。
+
+在沒有 Apple Developer 簽名憑證的開發環境，可建立供後續簽名的未簽名 IPA：
+
+```shell
+cd iOS
+./package-unsigned-ipa.sh
+```
+
+輸出位置為 `iOS/build/BatteryMobile-v1.0.0-ios-unsigned.ipa`。正式安裝、TestFlight 或 App Store 發布前，請在 Xcode 選擇 Apple Developer Team，並使用 `Archive` 與 `Distribute App` 匯出已簽名 IPA。

@@ -8,3 +8,10 @@
 .externalNativeBuild
 .cxx
 app/build
+.kotlin/
+.DS_Store
+
+# iOS build products
+iOS/build/
+**/xcuserdata/
+*.xcuserstate
