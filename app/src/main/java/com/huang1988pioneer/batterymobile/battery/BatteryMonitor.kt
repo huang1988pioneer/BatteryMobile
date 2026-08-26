@@ -59,7 +59,7 @@ class BatteryMonitor(private val context: Context) {
         } else null
         return BatterySnapshot(
             level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0),
-            isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
+            isCharging = isChargingStatus(status, plugged),
             statusLabel = when (status) {
                 BatteryManager.BATTERY_STATUS_CHARGING -> "充電中"
                 BatteryManager.BATTERY_STATUS_FULL -> "已充滿"
@@ -100,6 +100,10 @@ class BatteryMonitor(private val context: Context) {
         else -> "未連接"
     }
 }
+
+internal fun isChargingStatus(status: Int, plugged: Int): Boolean =
+    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        (status == BatteryManager.BATTERY_STATUS_FULL && plugged != 0)
 
 class ChargingSessionRecorder(private val dao: ChargingSessionDao) {
     private val mutex = Mutex()
