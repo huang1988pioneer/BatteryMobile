@@ -29,6 +29,8 @@ data class BatterySnapshot(
     val chargerType: String = "未連接",
     val technology: String = "—",
     val chargeTimeRemainingMillis: Long? = null,
+    /** Vendor support varies; null means the platform did not expose a value. */
+    val cycleCount: Int? = null,
 )
 
 class BatteryMonitor(private val context: Context) {
@@ -72,7 +74,14 @@ class BatteryMonitor(private val context: Context) {
             chargerType = chargerLabel(plugged),
             technology = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "—",
             chargeTimeRemainingMillis = chargeRemaining,
+            cycleCount = readCycleCount(intent),
         )
+    }
+
+    private fun readCycleCount(intent: Intent): Int? {
+        if (android.os.Build.VERSION.SDK_INT < 34) return null
+        return intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, Int.MIN_VALUE)
+            .takeIf { it >= 0 && it != Int.MIN_VALUE }
     }
 
     private fun healthLabel(health: Int) = when (health) {
@@ -121,7 +130,7 @@ class ChargingStateReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 BatteryMonitor(app).currentSnapshot()?.let { snapshot ->
-                    ChargingSessionRecorder(app.database.chargingSessionDao()).record(snapshot)
+                    app.chargingSessionRecorder.record(snapshot)
                 }
             } finally {
                 pendingResult.finish()

@@ -16,9 +16,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class BatteryViewModel(application: Application, private val dao: ChargingSessionDao) : AndroidViewModel(application) {
+class BatteryViewModel(
+    application: Application,
+    private val dao: ChargingSessionDao,
+    private val recorder: ChargingSessionRecorder,
+) : AndroidViewModel(application) {
     private val monitor = BatteryMonitor(application)
-    private val recorder = ChargingSessionRecorder(dao)
     private val _battery = MutableStateFlow(BatterySnapshot())
     val battery: StateFlow<BatterySnapshot> = _battery
     val sessions: StateFlow<List<ChargingSessionEntity>> = dao.observeAll().stateIn(
@@ -44,8 +47,9 @@ class BatteryViewModel(application: Application, private val dao: ChargingSessio
 class BatteryViewModelFactory(
     private val application: Application,
     private val dao: ChargingSessionDao,
+    private val recorder: ChargingSessionRecorder,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T = BatteryViewModel(application, dao) as T
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = BatteryViewModel(application, dao, recorder) as T
 }
 

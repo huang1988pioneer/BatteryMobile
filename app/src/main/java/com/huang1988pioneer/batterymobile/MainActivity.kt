@@ -16,7 +16,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val app = application as BatteryMobileApplication
-            val model: BatteryViewModel = viewModel(factory = BatteryViewModelFactory(app, app.database.chargingSessionDao()))
+            val model: BatteryViewModel = viewModel(
+                factory = BatteryViewModelFactory(
+                    app,
+                    app.database.chargingSessionDao(),
+                    app.chargingSessionRecorder,
+                ),
+            )
             BatteryMobileTheme { BatteryApp(model) }
         }
     }

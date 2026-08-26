@@ -203,6 +203,10 @@ private fun MetricsGrid(battery: BatterySnapshot) {
             MetricCard("健康狀態", battery.healthLabel, Icons.Rounded.Battery5Bar, Modifier.weight(1f))
             MetricCard("電池技術", battery.technology, Icons.Rounded.Battery5Bar, Modifier.weight(1f))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetricCard("充電循環", battery.cycleCount?.let { "$it 次" } ?: "不支援", Icons.Rounded.History, Modifier.weight(1f))
+            MetricCard("充電來源", battery.chargerType, Icons.Rounded.Bolt, Modifier.weight(1f))
+        }
     }
 }
 
