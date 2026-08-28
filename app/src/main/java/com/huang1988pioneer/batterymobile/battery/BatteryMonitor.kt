@@ -29,7 +29,7 @@ data class BatterySnapshot(
     val chargerType: String = "未連接",
     val technology: String = "—",
     val chargeTimeRemainingMillis: Long? = null,
-    /** Vendor support varies; null means the platform did not expose a value. */
+    /** 硬體電池循環次數；null 表示裝置不支援。 */
     val cycleCount: Int? = null,
 )
 
@@ -57,6 +57,7 @@ class BatteryMonitor(private val context: Context) {
         val chargeRemaining = if (android.os.Build.VERSION.SDK_INT >= 28) {
             batteryManager.computeChargeTimeRemaining().takeIf { it >= 0 }
         } else null
+        val cycleCount = readCycleCount(intent)
         return BatterySnapshot(
             level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0),
             isCharging = isChargingStatus(status, plugged),
@@ -74,14 +75,8 @@ class BatteryMonitor(private val context: Context) {
             chargerType = chargerLabel(plugged),
             technology = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "—",
             chargeTimeRemainingMillis = chargeRemaining,
-            cycleCount = readCycleCount(intent),
+            cycleCount = cycleCount,
         )
-    }
-
-    private fun readCycleCount(intent: Intent): Int? {
-        if (android.os.Build.VERSION.SDK_INT < 34) return null
-        return intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, Int.MIN_VALUE)
-            .takeIf { it >= 0 && it != Int.MIN_VALUE }
     }
 
     private fun healthLabel(health: Int) = when (health) {
@@ -98,6 +93,29 @@ class BatteryMonitor(private val context: Context) {
         BatteryManager.BATTERY_PLUGGED_USB -> "USB"
         BatteryManager.BATTERY_PLUGGED_WIRELESS -> "無線充電"
         else -> "未連接"
+    }
+
+    /**
+     * 取得電池循環次數，依優先順序嘗試標準廣播欄位，再嘗試常見 OEM sysfs 節點。
+     * sysfs 是 best-effort：權限或廠商路徑不同時回傳 null，不能以插拔次數替代。
+     */
+    private fun readCycleCount(intent: Intent): Int? {
+        // EXTRA_CYCLE_COUNT was added in Android 15 (API 35).
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            val fromIntent = intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
+            if (fromIntent >= 0) return fromIntent
+        }
+        // Common Samsung / OEM paths. A device may expose one, several, or none.
+        val paths = listOf(
+            "/sys/class/power_supply/battery/cycle_count",
+            "/sys/class/power_supply/bms/cycle_count",
+            "/sys/class/power_supply/maxfg/cycle_count",
+        )
+        return paths.firstNotNullOfOrNull { path ->
+            runCatching {
+                java.io.File(path).readText().trim().toInt().takeIf { it >= 0 }
+            }.getOrNull()
+        }
     }
 }
 
