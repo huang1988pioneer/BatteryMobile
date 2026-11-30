@@ -44,4 +44,4 @@ cd iOS
 ./package-unsigned-ipa.sh
 ```
 
-輸出位置為 `iOS/build/BatteryMobile-v1.0.0-ios-unsigned.ipa`。正式安裝、TestFlight 或 App Store 發布前，請在 Xcode 選擇 Apple Developer Team，並使用 `Archive` 與 `Distribute App` 匯出已簽名 IPA。
+輸出位置為 `iOS/build/BatteryMobile-v1.2.0-ios-unsigned.ipa`。正式安裝、TestFlight 或 App Store 發布前，請在 Xcode 選擇 Apple Developer Team，並使用 `Archive` 與 `Distribute App` 匯出已簽名 IPA。

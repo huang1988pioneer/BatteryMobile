@@ -1,0 +1,25 @@
+name: Build iOS preview
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned IPA
+        run: zsh iOS/package-unsigned-ipa.sh
+      - name: Verify packaged app and launcher icon
+        run: |
+          app=iOS/build/ipa-stage/Payload/BatteryMobile.app
+          test -s "$app/BatteryMobile"
+          test -s "$app/Assets.car"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist")" = AppIcon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: battery-mobile-ios
+          path: iOS/build/*-ios-unsigned.ipa
+          if-no-files-found: error

@@ -15,7 +15,7 @@ struct BatteryMobileApp: App {
 }
 
 struct BatterySnapshot {
-    var level: Int = 0
+    var level: Int?
     var isCharging = false
     var statusLabel = "讀取中"
     var chargerType = "未連接"
@@ -52,16 +52,16 @@ final class BatteryStore: ObservableObject {
     @objc func refresh() {
         let device = UIDevice.current
         let rawLevel = device.batteryLevel
-        let level = rawLevel < 0 ? 0 : Int((rawLevel * 100).rounded())
+        let level: Int? = rawLevel < 0 ? nil : Int((rawLevel * 100).rounded())
         let state = device.batteryState
         let charging = state == .charging || state == .full
         battery = BatterySnapshot(
             level: level,
             isCharging: charging,
             statusLabel: state == .charging ? "充電中" : state == .full ? "已充滿" : state == .unplugged ? "使用電池" : "狀態未知",
-            chargerType: charging ? "已連接電源" : "未連接"
+            chargerType: state == .unknown ? "未知" : charging ? "已連接電源" : "未連接"
         )
-        record(charging: charging, level: level)
+        if let level, state != .unknown { record(charging: charging, level: level) }
     }
 
     func clear() { sessions = []; save() }
@@ -79,117 +79,193 @@ final class BatteryStore: ObservableObject {
     }
 }
 
+private enum Palette {
+    static let background = Color(red: 0.082, green: 0.086, blue: 0.094)
+    static let panel = Color(red: 0.125, green: 0.133, blue: 0.145)
+    static let amber = Color(red: 1, green: 0.769, blue: 0.365)
+    static let ink = Color(red: 0.129, green: 0.110, blue: 0.078)
+}
+
 struct ContentView: View {
-    @EnvironmentObject private var store: BatteryStore
+    @State private var tab = 0
 
     var body: some View {
-        TabView {
-            OverviewView().tabItem { Label("總覽", systemImage: "house.fill") }
-            HistoryView().tabItem { Label("歷史", systemImage: "clock.arrow.circlepath") }
+        TabView(selection: $tab) {
+            OverviewView { tab = 1 }
+                .tabItem { Label("總覽", systemImage: "square.grid.2x2.fill") }.tag(0)
+            HistoryView()
+                .tabItem { Label("歷史", systemImage: "clock.arrow.circlepath") }.tag(1)
         }
-        .tint(.mint)
+        .tint(Palette.amber)
     }
 }
 
-struct OverviewView: View {
+private struct PageTitle: View {
+    let title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "battery.75percent").font(.caption.bold())
+                    .foregroundStyle(Palette.ink).padding(6)
+                    .background(Palette.amber, in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityHidden(true)
+                Text("BATTERY MOBILE").font(.system(.caption, design: .monospaced).bold())
+                    .tracking(1.5).foregroundStyle(.secondary)
+            }
+            Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+private struct OverviewView: View {
     @EnvironmentObject private var store: BatteryStore
-    private var battery: BatterySnapshot { store.battery }
+    let openHistory: () -> Void
+
+    var body: some View {
+        let last = store.sessions.first { $0.end != nil }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                PageTitle(title: "電池總覽")
+                BatteryHero(battery: store.battery)
+                Text("裝置資訊").font(.headline).accessibilityAddTraits(.isHeader)
+                VStack(spacing: 0) {
+                    InfoRow(label: "充電來源", value: store.battery.chargerType)
+                    Divider()
+                    InfoRow(label: "健康狀態", value: store.battery.healthLabel)
+                    Divider()
+                    InfoRow(label: "電池技術", value: store.battery.technology)
+                }
+                .padding(.horizontal, 16).background(Palette.panel, in: RoundedRectangle(cornerRadius: 20))
+                Button(action: openHistory) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        HStack {
+                            Label("上次充電", systemImage: "clock").font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Palette.amber)
+                        }
+                        if let last, let end = last.end {
+                            Text(end.formatted(date: .abbreviated, time: .shortened))
+                            Text(last.levelRange).monospacedDigit().foregroundStyle(Palette.amber)
+                        } else {
+                            Text("首次充電完成後會顯示紀錄").foregroundStyle(.secondary)
+                        }
+                    }.padding(18).background(Palette.panel, in: RoundedRectangle(cornerRadius: 20))
+                }.buttonStyle(.plain).accessibilityHint("查看充電歷史")
+            }.padding(20).frame(maxWidth: 640)
+        }
+        .frame(maxWidth: .infinity).background(Palette.background)
+        .toolbarBackground(Palette.background, for: .tabBar).toolbarBackground(.visible, for: .tabBar)
+    }
+}
+
+private struct BatteryHero: View {
+    let battery: BatterySnapshot
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 76
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("目前電量").font(.headline)
+                Spacer()
+                Text(battery.statusLabel).font(.caption.bold()).foregroundStyle(Palette.amber)
+                    .padding(.horizontal, 12).padding(.vertical, 6).background(Palette.ink, in: Capsule())
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(battery.level.map(String.init) ?? "—")
+                    .font(.system(size: size, weight: .black, design: .rounded)).monospacedDigit()
+                Text("%").font(.largeTitle.bold())
+            }.accessibilityElement(children: .combine)
+            Canvas { context, bounds in
+                let step = bounds.width / 24.5
+                let cells = CGFloat(battery.level ?? 0) * 24 / 100
+                for index in 0..<24 {
+                    let x = CGFloat(index) * step
+                    func bar(_ fraction: CGFloat) -> Path {
+                        Path { path in
+                            path.move(to: CGPoint(x: x + step * 0.5, y: 0))
+                            path.addLine(to: CGPoint(x: x + step * (0.5 + 0.83 * fraction), y: 0))
+                            path.addLine(to: CGPoint(x: x + step * 0.83 * fraction, y: bounds.height))
+                            path.addLine(to: CGPoint(x: x, y: bounds.height))
+                            path.closeSubpath()
+                        }
+                    }
+                    context.fill(bar(1), with: .color(Palette.ink.opacity(0.18)))
+                    let fill = max(0, min(1, cells - CGFloat(index)))
+                    if fill > 0 { context.fill(bar(fill), with: .color(Palette.ink)) }
+                }
+            }.frame(height: 27).accessibilityHidden(true)
+            Text(battery.chargerType == "未連接" ? "電源未連接" : battery.chargerType).font(.subheadline)
+        }.padding(22).foregroundStyle(Palette.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.amber, in: RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+private struct InfoRow: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).foregroundStyle(.secondary)
+            Spacer(minLength: 12)
+            Text(value).fontWeight(.semibold).multilineTextAlignment(.trailing)
+        }.padding(.vertical, 13)
+    }
+}
+
+private extension ChargingSession {
+    var levelRange: String {
+        "\(startLevel)% → \(endLevel.map { "\($0)%" } ?? "…")"
+    }
+}
+
+private struct HistoryView: View {
+    @EnvironmentObject private var store: BatteryStore
+    @State private var confirmingClear = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Image(systemName: "bolt.fill").font(.title2).foregroundStyle(.mint)
-                    VStack(alignment: .leading) {
-                        Text("BATTERY MOBILE").font(.caption).tracking(2).foregroundStyle(.mint)
-                        Text("電池狀態").font(.largeTitle.bold())
+            LazyVStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .bottom) {
+                    PageTitle(title: "充電歷史")
+                    Spacer()
+                    if !store.sessions.isEmpty {
+                        Button { confirmingClear = true } label: {
+                            Image(systemName: "trash").frame(width: 44, height: 44)
+                        }.accessibilityLabel("清除歷史")
                     }
                 }
-                BatteryHero(battery: battery)
-                LastCharge(sessions: store.sessions)
-                Text("即時數據").font(.headline)
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    Metric(title: "電池電量", value: "\(battery.level)%", icon: "battery.100percent")
-                    Metric(title: "充電來源", value: battery.chargerType, icon: "bolt.fill")
-                    Metric(title: "健康狀態", value: battery.healthLabel, icon: "heart.text.square")
-                    Metric(title: "電池技術", value: battery.technology, icon: "battery.75percent")
-                }
-                Text("iOS 僅允許一般 App 讀取電量與充電狀態，不提供電流、電壓、溫度或完整充電歷史。充電紀錄會從安裝本 App 後開始記錄。")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }.padding(20)
-        }
-    }
-}
-
-struct BatteryHero: View {
-    let battery: BatterySnapshot
-    var body: some View {
-        HStack(spacing: 24) {
-            ZStack {
-                Circle().stroke(.gray.opacity(0.25), lineWidth: 13)
-                Circle().trim(from: 0, to: CGFloat(battery.level) / 100).stroke(.mint, style: StrokeStyle(lineWidth: 13, lineCap: .round)).rotationEffect(.degrees(-90))
-                VStack { Text("\(battery.level)%").font(.title.bold()); Text(battery.statusLabel).font(.caption).foregroundStyle(.mint) }
-            }.frame(width: 138, height: 138)
-            VStack(alignment: .trailing, spacing: 12) {
-                Text(battery.isCharging ? "正在充電" : "電池供電").font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 7).background(.mint.opacity(0.15), in: Capsule()).foregroundStyle(.mint)
-                Text(battery.chargerType).font(.title3.bold()).multilineTextAlignment(.trailing)
-                Text("即時讀取").foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, alignment: .trailing)
-        }.padding(22).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 28))
-    }
-}
-
-struct LastCharge: View {
-    let sessions: [ChargingSession]
-    var body: some View {
-        let completed = sessions.first(where: { $0.end != nil })
-        VStack(alignment: .leading, spacing: 9) {
-            Label("上次充電", systemImage: "timer").font(.headline)
-            if let item = completed, let end = item.end {
-                Text(end.formatted(date: .abbreviated, time: .shortened)).font(.title3.bold())
-                Text("\(item.startLevel)% → \(item.endLevel ?? item.startLevel)%").foregroundStyle(.mint)
-            } else {
-                Text("尚無紀錄").font(.title3.bold())
-                Text("下次連接充電器後會自動建立充電紀錄").foregroundStyle(.secondary)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(.mint.opacity(0.11), in: RoundedRectangle(cornerRadius: 22))
-    }
-}
-
-struct Metric: View {
-    let title: String; let value: String; let icon: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(.mint)
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.headline).lineLimit(2)
-        }.frame(maxWidth: .infinity, minHeight: 110, alignment: .leading).padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
-    }
-}
-
-struct HistoryView: View {
-    @EnvironmentObject private var store: BatteryStore
-    var body: some View {
-        NavigationStack {
-            List {
                 if store.sessions.isEmpty {
                     VStack(spacing: 12) {
-                        Image(systemName: "clock.arrow.circlepath").font(.largeTitle).foregroundStyle(.mint)
-                        Text("還沒有充電紀錄").font(.headline)
-                        Text("連接充電器後，Battery Mobile 會自動記錄").font(.footnote).foregroundStyle(.secondary)
+                        Image(systemName: "clock.arrow.circlepath").font(.largeTitle).foregroundStyle(Palette.amber)
+                        Text("尚無充電紀錄").font(.title3.bold())
+                        Text("連接充電器後會自動開始記錄。").foregroundStyle(.secondary)
+                    }.padding(32).frame(maxWidth: .infinity)
+                        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 20))
+                } else {
+                    Text("充電紀錄 · \(store.sessions.count) 次").font(.headline).accessibilityAddTraits(.isHeader)
+                    ForEach(store.sessions) { session in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(session.start.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+                            Text(session.levelRange).font(.system(.title2, design: .monospaced).bold()).foregroundStyle(Palette.amber)
+                            if let end = session.end {
+                                Text("已完成 · \(Duration.seconds(end.timeIntervalSince(session.start)).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))")
+                            } else {
+                                Text("充電中")
+                            }
+                        }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.panel, in: RoundedRectangle(cornerRadius: 20))
                     }
-                    .frame(maxWidth: .infinity, minHeight: 220)
-                    .listRowBackground(Color.clear)
                 }
-                ForEach(store.sessions) { session in
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack { Text(session.start.formatted(date: .abbreviated, time: .shortened)).fontWeight(.semibold); Spacer(); Text(session.end == nil ? "充電中" : "已完成").foregroundStyle(.mint) }
-                        Text("\(session.startLevel)% → \(session.endLevel.map { "\($0)%" } ?? "—")").foregroundStyle(.secondary)
-                    }.padding(.vertical, 4)
-                }
-            }.navigationTitle("充電歷史").toolbar {
-                if !store.sessions.isEmpty { Button("清除", role: .destructive) { store.clear() } }
-            }
+            }.padding(20).frame(maxWidth: 640)
         }
+        .frame(maxWidth: .infinity).background(Palette.background)
+        .toolbarBackground(Palette.background, for: .tabBar).toolbarBackground(.visible, for: .tabBar)
+        .alert("清除充電歷史？", isPresented: $confirmingClear) {
+            Button("取消", role: .cancel) {}
+            Button("清除", role: .destructive) { store.clear() }
+        } message: { Text("所有本機充電紀錄都會刪除。") }
     }
 }
