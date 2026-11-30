@@ -1,275 +1,279 @@
 package com.huang1988pioneer.batterymobile.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Battery5Bar
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.huang1988pioneer.batterymobile.R
 import com.huang1988pioneer.batterymobile.battery.BatterySnapshot
 import com.huang1988pioneer.batterymobile.data.ChargingSessionEntity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.max
+
+private val panelShape = RoundedCornerShape(20.dp)
+private val readoutFont = FontFamily.Monospace
 
 @Composable
 fun BatteryApp(viewModel: BatteryViewModel) {
     val battery by viewModel.battery.collectAsStateWithLifecycle()
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
-    var tab by remember { mutableIntStateOf(0) }
+    var history by rememberSaveable { mutableStateOf(false) }
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(
-                modifier = Modifier.navigationBarsPadding(),
-                containerColor = MaterialTheme.colorScheme.surface,
-            ) {
-                listOf("總覽" to Icons.Rounded.Home, "歷史" to Icons.Rounded.History).forEachIndexed { index, item ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        icon = { Icon(item.second, contentDescription = item.first) },
-                        label = { Text(item.first) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
-                    )
+            Column {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
+                    listOf("總覽" to Icons.Rounded.Dashboard, "歷史" to Icons.Rounded.History).forEachIndexed { index, (name, icon) ->
+                        NavigationBarItem(
+                            selected = history == (index == 1),
+                            onClick = { history = index == 1 },
+                            icon = { Icon(icon, null) },
+                            label = { Text(name) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        )
+                    }
                 }
             }
         },
-    ) { padding ->
-        AnimatedContent(targetState = tab, label = "tab") { selected ->
-            if (selected == 0) HomeScreen(battery, sessions, Modifier.padding(padding))
-            else HistoryScreen(sessions, viewModel::clearHistory, Modifier.padding(padding))
+    ) { insets ->
+        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
+            val page = Modifier.widthIn(max = 640.dp).fillMaxSize()
+            if (history) HistoryScreen(sessions, viewModel::clearHistory, page)
+            else HomeScreen(battery, sessions.firstOrNull { it.endTime != null }, { history = true }, page)
         }
     }
 }
 
 @Composable
-private fun HomeScreen(battery: BatterySnapshot, sessions: List<ChargingSessionEntity>, modifier: Modifier = Modifier) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+private fun PageTitle(title: String, action: @Composable () -> Unit = {}) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Icon(
+                painterResource(R.drawable.ic_cell), null,
+                modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+                tint = Color.Unspecified,
+            )
+            Text("BATTERY MOBILE", fontFamily = readoutFont, fontWeight = FontWeight.Bold,
+                fontSize = 12.sp, letterSpacing = 1.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold)
+            action()
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun HomeScreen(battery: BatterySnapshot, last: ChargingSessionEntity?, openHistory: () -> Unit, modifier: Modifier) {
+    LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item { PageTitle("電池總覽") }
+        item { BatteryHero(battery) }
+        item { SectionTitle("即時讀數") }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Bolt, null, tint = MaterialTheme.colorScheme.primary)
-                }
-                Column {
-                    Text("BATTERY MOBILE", fontSize = 12.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
-                    Text("電池狀態", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Reading("溫度", "%.1f °C".format(battery.temperatureCelsius), Icons.Rounded.Thermostat,
+                    MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                Reading("電壓", "%.2f V".format(battery.voltageVolt), Icons.Rounded.Bolt,
+                    MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+            }
+        }
+        item {
+            Surface(shape = panelShape, color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Detail("即時電流", battery.currentMilliamp?.let { "%+,d mA".format(it) } ?: "不支援")
+                    Detail("健康狀態", battery.healthLabel)
+                    Detail("電池技術", battery.technology)
+                    Detail("循環次數", battery.cycleCount?.let { "$it 次" } ?: "不支援", last = true)
                 }
             }
         }
-        item { BatteryHero(battery) }
-        item { LastChargeCard(sessions.firstOrNull { it.endTime != null }) }
-        item { Text("即時數據", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        item { MetricsGrid(battery) }
         item {
-            Text(
-                "裝置提供的電流與預估時間可能因廠牌而異。充電歷史會從安裝本 App 後開始記錄。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Surface(shape = panelShape, color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.clickable(onClickLabel = "查看充電歷史", onClick = openHistory).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("上次充電", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    val end = last?.endTime
+                    Text(if (last != null && end != null) "${formatDateTime(end)}  ·  ${formatDuration(end - last.startTime)}"
+                        else "首次充電完成後會顯示紀錄", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (last != null) Text(levelRange(last), fontFamily = readoutFont)
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun BatteryHero(battery: BatterySnapshot) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(28.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Box(modifier = Modifier.size(142.dp), contentAlignment = Alignment.Center) {
-                val primary = MaterialTheme.colorScheme.primary
-                val track = MaterialTheme.colorScheme.surfaceVariant
-                Canvas(Modifier.fillMaxSize()) {
-                    drawArc(track, -90f, 360f, false, style = Stroke(13.dp.toPx(), cap = StrokeCap.Round))
-                    drawArc(primary, -90f, 360f * battery.level / 100f, false, style = Stroke(13.dp.toPx(), cap = StrokeCap.Round))
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${battery.level}%", fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                    Text(battery.statusLabel, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusPill(if (battery.isCharging) "正在充電" else "電池供電")
-                Text(
-                    battery.currentMilliamp?.let { "%+,d mA".format(it) } ?: "電流不支援",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    battery.chargeTimeRemainingMillis?.let { "約 ${formatDuration(it)} 充滿" } ?: battery.chargerType,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusPill(text: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = CircleShape) {
-        Text(text, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun LastChargeCard(session: ChargingSessionEntity?) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(22.dp)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val colors = MaterialTheme.colorScheme
+    val level = battery.level.coerceIn(0, 100)
+    val loading = battery.statusLabel == "讀取中"
+    Surface(color = colors.primary, contentColor = colors.onPrimary, shape = RoundedCornerShape(24.dp)) {
+        Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Timer, null, tint = MaterialTheme.colorScheme.secondary)
-                Spacer(Modifier.size(10.dp))
-                Text("上次充電", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("目前電量", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Text(battery.statusLabel, Modifier.background(colors.onPrimary, CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
+                    color = colors.primary, style = MaterialTheme.typography.labelMedium)
             }
-            if (session == null) {
-                Text("尚無紀錄", style = MaterialTheme.typography.headlineSmall)
-                Text("下次連接充電器後會自動建立充電紀錄", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                    Column {
-                        Text(formatDateTime(session.endTime!!), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Text("${session.startLevel}%  →  ${session.endLevel ?: session.startLevel}%", color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(if (loading) "—" else level.toString(), fontSize = 72.sp, lineHeight = 80.sp,
+                    fontWeight = FontWeight.Black, letterSpacing = (-3).sp)
+                Text("%", Modifier.padding(start = 4.dp, bottom = 10.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            }
+            val ink = colors.onPrimary
+            Canvas(Modifier.fillMaxWidth().height(27.dp)) {
+                val step = size.width / 24.5f
+                repeat(24) { i ->
+                    val x = step * i
+                    fun segment(fraction: Float) = Path().apply {
+                        moveTo(x + step * .5f, 0f)
+                        lineTo(x + step * (.5f + .83f * fraction), 0f)
+                        lineTo(x + step * .83f * fraction, size.height)
+                        lineTo(x, size.height)
+                        close()
                     }
-                    Text(formatDuration(session.endTime!! - session.startTime), fontWeight = FontWeight.Bold)
+                    drawPath(segment(1f), ink.copy(alpha = .18f))
+                    val fraction = (level * 24 / 100f - i).coerceIn(0f, 1f)
+                    if (!loading && fraction > 0f) drawPath(segment(fraction), ink)
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            val remaining = battery.chargeTimeRemainingMillis?.takeIf { battery.isCharging && level < 100 }
+            Text(listOfNotNull(if (battery.chargerType == "未連接") "電源未連接" else battery.chargerType,
+                remaining?.let { "約 ${formatDuration(it)}充滿" }).joinToString("  ·  "),
+                style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
 
 @Composable
-private fun MetricsGrid(battery: BatterySnapshot) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("溫度", "%.1f °C".format(battery.temperatureCelsius), Icons.Rounded.Thermostat, Modifier.weight(1f))
-            MetricCard("電壓", "%.2f V".format(battery.voltageVolt), Icons.Rounded.Bolt, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("健康狀態", battery.healthLabel, Icons.Rounded.Battery5Bar, Modifier.weight(1f))
-            MetricCard("電池技術", battery.technology, Icons.Rounded.Battery5Bar, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard(
-                "循環次數",
-                battery.cycleCount?.let { "$it 次" } ?: "不支援",
-                Icons.Rounded.History,
-                Modifier.weight(1f),
-            )
-            MetricCard("充電方式", battery.chargerType, Icons.Rounded.Bolt, Modifier.weight(1f))
+private fun Reading(label: String, value: String, icon: ImageVector, color: Color, modifier: Modifier) {
+    Surface(modifier, shape = panelShape, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(icon, null, Modifier.size(18.dp), tint = color)
+                Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(value, style = MaterialTheme.typography.titleLarge, fontFamily = readoutFont, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
-private fun MetricCard(label: String, value: String, icon: ImageVector, modifier: Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
-            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        }
+private fun Detail(label: String, value: String, last: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontWeight = FontWeight.SemiBold)
     }
+    if (!last) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
-private fun HistoryScreen(sessions: List<ChargingSessionEntity>, onClear: () -> Unit, modifier: Modifier = Modifier) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+private fun HistoryScreen(sessions: List<ChargingSessionEntity>, onClear: () -> Unit, modifier: Modifier) {
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("充電歷史", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("共 ${sessions.size} 次紀錄", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PageTitle("充電歷史") {
+                if (sessions.isNotEmpty()) IconButton(onClick = { confirmClear = true }) {
+                    Icon(Icons.Rounded.DeleteOutline, "清除歷史", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (sessions.isNotEmpty()) IconButton(onClear) { Icon(Icons.Rounded.DeleteOutline, "清除歷史") }
             }
         }
         if (sessions.isEmpty()) {
-            item { EmptyHistory() }
+            item {
+                Surface(shape = panelShape, color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.History, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("尚無充電紀錄", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("連接充電器後會自動開始記錄。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         } else {
-            item { SessionChart(sessions.filter { it.endTime != null }.take(7).reversed()) }
-            items(sessions, key = { it.id }) { session -> SessionRow(session) }
+            val recent = sessions.filter { it.endTime != null && it.endLevel != null }.take(7).reversed()
+            if (recent.isNotEmpty()) item { SessionChart(recent) }
+            item { SectionTitle("充電紀錄 · ${sessions.size} 次") }
+            items(sessions, key = { it.id }) { session ->
+                Surface(shape = panelShape, color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(formatDateTime(session.startTime), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(levelRange(session), fontFamily = readoutFont, style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        val duration = session.endTime?.let { formatDuration(it - session.startTime) } ?: "充電中"
+                        Text("$duration  ·  ${session.chargerType}  ·  最高 %.1f °C".format(session.maxTemperatureCelsius),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
         }
     }
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("清除充電歷史？") },
+        text = { Text("所有本機充電紀錄都會刪除。") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; onClear() }) { Text("清除", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } })
 }
 
 @Composable
 private fun SessionChart(sessions: List<ChargingSessionEntity>) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
-        Column(Modifier.padding(18.dp)) {
-            Text("最近充入電量", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(18.dp))
-            val barColor = MaterialTheme.colorScheme.primary
-            Canvas(Modifier.fillMaxWidth().height(100.dp)) {
-                if (sessions.isNotEmpty()) {
-                    val slot = size.width / sessions.size
-                    sessions.forEachIndexed { index, session ->
-                        val gained = max(1, (session.endLevel ?: session.startLevel) - session.startLevel)
-                        val barHeight = size.height * gained / 100f
-                        drawRoundRect(
-                            barColor,
-                            topLeft = Offset(index * slot + slot * .18f, size.height - barHeight),
-                            size = Size(slot * .64f, barHeight),
-                            cornerRadius = CornerRadius(10f, 10f),
-                        )
+    Surface(shape = panelShape, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            SectionTitle("最近 ${sessions.size} 次充入電量")
+            val gains = sessions.map { ((it.endLevel ?: it.startLevel) - it.startLevel).coerceIn(0, 100) }
+            val colors = MaterialTheme.colorScheme
+            val largeText = LocalDensity.current.fontScale > 1.3f
+            if (largeText) {
+                sessions.zip(gains).forEach { (session, gain) -> Detail(formatDateTime(session.startTime), "$gain%") }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    gains.forEachIndexed { index, gain ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("$gain%", style = MaterialTheme.typography.labelSmall)
+                            Box(Modifier.padding(vertical = 5.dp).height(62.dp).width(12.dp)
+                                .background(colors.surfaceVariant, CircleShape), contentAlignment = Alignment.BottomCenter) {
+                                Box(Modifier.fillMaxWidth().fillMaxHeight(gain / 100f).background(colors.primary, CircleShape))
+                            }
+                            Text(SimpleDateFormat("M/d", Locale.TAIWAN).format(Date(sessions[index].startTime)),
+                                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -277,39 +281,8 @@ private fun SessionChart(sessions: List<ChargingSessionEntity>) {
     }
 }
 
-@Composable
-private fun SessionRow(session: ChargingSessionEntity) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatDateTime(session.startTime), fontWeight = FontWeight.Bold)
-                Text(
-                    session.endTime?.let { formatDuration(it - session.startTime) } ?: "充電中",
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .35f))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${session.startLevel}% → ${session.endLevel?.let { "$it%" } ?: "—"}")
-                Text(session.chargerType, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("最高 %.1f°C".format(session.maxTemperatureCelsius), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyHistory() {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 80.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(Icons.Rounded.History, null, modifier = Modifier.size(52.dp), tint = MaterialTheme.colorScheme.primary)
-        Text("還沒有充電紀錄", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("連接充電器後，Battery Mobile 會自動記錄", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+private fun levelRange(session: ChargingSessionEntity) =
+    "${session.startLevel}% → ${session.endLevel?.let { "$it%" } ?: "…"}"
 
 internal fun formatDuration(milliseconds: Long): String {
     val totalMinutes = (milliseconds / 60_000).coerceAtLeast(0)
