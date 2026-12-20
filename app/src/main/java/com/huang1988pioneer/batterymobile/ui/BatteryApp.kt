@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.huang1988pioneer.batterymobile.battery.UNKNOWN_MAX
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.huang1988pioneer.batterymobile.R
 import com.huang1988pioneer.batterymobile.battery.BatterySnapshot
@@ -106,9 +107,9 @@ private fun HomeScreen(battery: BatterySnapshot, last: ChargingSessionEntity?, o
         item { SectionTitle("即時讀數") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Reading("溫度", "%.1f °C".format(battery.temperatureCelsius), Icons.Rounded.Thermostat,
+                Reading("溫度", battery.temperatureCelsius?.let { "%.1f °C".format(it) } ?: "—", Icons.Rounded.Thermostat,
                     MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                Reading("電壓", "%.2f V".format(battery.voltageVolt), Icons.Rounded.Bolt,
+                Reading("電壓", battery.voltageVolt?.let { "%.2f V".format(it) } ?: "—", Icons.Rounded.Bolt,
                     MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
             }
         }
@@ -143,8 +144,8 @@ private fun HomeScreen(battery: BatterySnapshot, last: ChargingSessionEntity?, o
 @Composable
 private fun BatteryHero(battery: BatterySnapshot) {
     val colors = MaterialTheme.colorScheme
-    val level = battery.level.coerceIn(0, 100)
-    val loading = battery.statusLabel == "讀取中"
+    val level = battery.level ?: 0
+    val loading = battery.level == null
     Surface(color = colors.primary, contentColor = colors.onPrimary, shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -155,7 +156,7 @@ private fun BatteryHero(battery: BatterySnapshot) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(if (loading) "—" else level.toString(), fontSize = 72.sp, lineHeight = 80.sp,
                     fontWeight = FontWeight.Black, letterSpacing = (-3).sp)
-                Text("%", Modifier.padding(start = 4.dp, bottom = 10.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                if (!loading) Text("%", Modifier.padding(start = 4.dp, bottom = 10.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
             }
             val ink = colors.onPrimary
             Canvas(Modifier.fillMaxWidth().height(27.dp)) {
@@ -175,7 +176,7 @@ private fun BatteryHero(battery: BatterySnapshot) {
                 }
             }
             Spacer(Modifier.height(14.dp))
-            val remaining = battery.chargeTimeRemainingMillis?.takeIf { battery.isCharging && level < 100 }
+            val remaining = battery.chargeTimeRemainingMillis?.takeIf { !loading && battery.isCharging && level < 100 }
             Text(listOfNotNull(if (battery.chargerType == "未連接") "電源未連接" else battery.chargerType,
                 remaining?.let { "約 ${formatDuration(it)}充滿" }).joinToString("  ·  "),
                 style = MaterialTheme.typography.bodyMedium)
@@ -239,7 +240,9 @@ private fun HistoryScreen(sessions: List<ChargingSessionEntity>, onClear: () -> 
                         Text(levelRange(session), fontFamily = readoutFont, style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         val duration = session.endTime?.let { formatDuration(it - session.startTime) } ?: "充電中"
-                        Text("$duration  ·  ${session.chargerType}  ·  最高 %.1f °C".format(session.maxTemperatureCelsius),
+                        val peak = session.maxTemperatureCelsius.takeUnless { it == UNKNOWN_MAX }
+                            ?.let { "%.1f °C".format(it) } ?: "—"
+                        Text("$duration  ·  ${session.chargerType}  ·  最高 $peak",
                             style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -282,7 +285,7 @@ private fun SessionChart(sessions: List<ChargingSessionEntity>) {
 }
 
 private fun levelRange(session: ChargingSessionEntity) =
-    "${session.startLevel}% → ${session.endLevel?.let { "$it%" } ?: "…"}"
+    "${session.startLevel}% → ${session.endLevel?.let { "$it%" } ?: if (session.endTime == null) "…" else "—"}"
 
 internal fun formatDuration(milliseconds: Long): String {
     val totalMinutes = (milliseconds / 60_000).coerceAtLeast(0)

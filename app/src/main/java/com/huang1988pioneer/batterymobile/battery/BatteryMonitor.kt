@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
@@ -19,12 +20,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 data class BatterySnapshot(
-    val level: Int = 0,
+    val level: Int? = null,
     val isCharging: Boolean = false,
     val statusLabel: String = "讀取中",
     val currentMilliamp: Int? = null,
-    val voltageVolt: Float = 0f,
-    val temperatureCelsius: Float = 0f,
+    val voltageVolt: Float? = null,
+    val temperatureCelsius: Float? = null,
     val healthLabel: String = "未知",
     val chargerType: String = "未連接",
     val technology: String = "—",
@@ -36,15 +37,20 @@ data class BatterySnapshot(
 class BatteryMonitor(private val context: Context) {
     private val batteryManager = context.getSystemService(BatteryManager::class.java)
 
-    val snapshots: Flow<BatterySnapshot> = callbackFlow {
+    val snapshots: Flow<BatterySnapshot> = callbackFlow<Intent> {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent != null) trySend(snapshotFrom(intent))
+                if (intent != null) trySend(intent)
             }
         }
         val initial = context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (initial != null) trySend(snapshotFrom(initial))
+        if (initial != null) trySend(initial)
         awaitClose { context.unregisterReceiver(receiver) }
+    }.map(::snapshotFrom)
+
+    fun refreshCurrent(snapshot: BatterySnapshot): BatterySnapshot {
+        val raw = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        return snapshot.copy(currentMilliamp = raw.takeUnless { it == Int.MIN_VALUE }?.div(1_000))
     }
 
     fun currentSnapshot(): BatterySnapshot? =
@@ -53,13 +59,15 @@ class BatteryMonitor(private val context: Context) {
     private fun snapshotFrom(intent: Intent): BatterySnapshot {
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        val currentMicroamp = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         val chargeRemaining = if (android.os.Build.VERSION.SDK_INT >= 28) {
             batteryManager.computeChargeTimeRemaining().takeIf { it >= 0 }
         } else null
         val cycleCount = readCycleCount(intent)
         return BatterySnapshot(
-            level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0),
+            level = percentage(
+                intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+                intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1),
+            ),
             isCharging = isChargingStatus(status, plugged),
             statusLabel = when (status) {
                 BatteryManager.BATTERY_STATUS_CHARGING -> "充電中"
@@ -68,12 +76,11 @@ class BatteryMonitor(private val context: Context) {
                 BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "未充電"
                 else -> "狀態未知"
             },
-            currentMilliamp = currentMicroamp.takeUnless { it == Int.MIN_VALUE }?.div(1_000),
-            voltageVolt = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) / 1_000f,
-            temperatureCelsius = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f,
+            voltageVolt = voltage(intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)),
+            temperatureCelsius = temperature(intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)),
             healthLabel = healthLabel(intent.getIntExtra(BatteryManager.EXTRA_HEALTH, 0)),
             chargerType = chargerLabel(plugged),
-            technology = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "—",
+            technology = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY)?.takeIf { it.isNotBlank() } ?: "—",
             chargeTimeRemainingMillis = chargeRemaining,
             cycleCount = cycleCount,
         )
@@ -132,12 +139,13 @@ class ChargingSessionRecorder(private val dao: ChargingSessionDao) {
             dao.insert(
                 ChargingSessionEntity(
                     startTime = now,
-                    startLevel = snapshot.level,
-                    maxTemperatureCelsius = snapshot.temperatureCelsius,
+                    startLevel = snapshot.level ?: return@withLock,
+                    maxTemperatureCelsius = snapshot.temperatureCelsius ?: UNKNOWN_MAX,
                     chargerType = snapshot.chargerType,
                 ),
             )
-        } else if (snapshot.isCharging && active != null && snapshot.temperatureCelsius > active.maxTemperatureCelsius) {
+        } else if (snapshot.isCharging && active != null &&
+            snapshot.temperatureCelsius != null && snapshot.temperatureCelsius > active.maxTemperatureCelsius) {
             dao.update(active.copy(maxTemperatureCelsius = snapshot.temperatureCelsius))
         } else if (!snapshot.isCharging && active != null) {
             dao.update(active.copy(endTime = now, endLevel = snapshot.level))
