@@ -1,0 +1,71 @@
+name: Android preview release
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-preview
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Android version
+        id: version
+        run: |
+          version=$(awk '/^ *versionName = / {gsub(/"/,"",$3); print $3}' app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+          existing=$(git ls-remote --tags "https://github.com/$GH_REPO.git" "refs/tags/v$version")
+          if [[ -n "$existing" ]]; then
+            echo "Already tagged v$version"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.version.outputs.publish == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test and build
+        if: steps.version.outputs.publish == 'true'
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+      - name: Sign and verify preview
+        if: steps.version.outputs.publish == 'true'
+        env:
+          KEYSTORE: ${{ secrets.BATTERY_PREVIEW_KEYSTORE }}
+        run: |
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          apk="BatteryMobile-$TAG.apk"
+          "$signer" sign --ks "$key" --ks-pass pass:android --out "$apk" app/build/outputs/apk/release/app-release.apk
+          "$signer" verify --verbose "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Publish Android preview
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "BatteryMobile-$TAG.apk" "BatteryMobile-$TAG.apk.sha256" \
+            --target "$GITHUB_SHA" --prerelease --title "Battery Mobile $TAG Android 預覽版" \
+            --notes "Android 預覽測試用 APK。自 v1.2.1 起使用專用預覽簽章。舊版可能無法直接覆蓋安裝，解除安裝會清除本機充電紀錄。"
