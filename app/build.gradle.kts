@@ -13,8 +13,8 @@ android {
         applicationId = "com.huang1988pioneer.batterymobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.2.1"
+        versionCode = providers.gradleProperty("previewCode").orNull?.toInt() ?: 5
+        versionName = providers.gradleProperty("previewName").orNull ?: "1.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
