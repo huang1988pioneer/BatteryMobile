@@ -178,7 +178,7 @@ private fun BatteryHero(battery: BatterySnapshot) {
             Spacer(Modifier.height(14.dp))
             val remaining = battery.chargeTimeRemainingMillis?.takeIf { !loading && battery.isCharging && level < 100 }
             Text(listOfNotNull(if (battery.chargerType == "未連接") "電源未連接" else battery.chargerType,
-                remaining?.let { "約 ${formatDuration(it)}充滿" }).joinToString("  ·  "),
+                chargeEstimate(remaining)).joinToString("  ·  "),
                 style = MaterialTheme.typography.bodyMedium)
         }
     }
@@ -286,13 +286,6 @@ private fun SessionChart(sessions: List<ChargingSessionEntity>) {
 
 private fun levelRange(session: ChargingSessionEntity) =
     "${session.startLevel}% → ${session.endLevel?.let { "$it%" } ?: if (session.endTime == null) "…" else "—"}"
-
-internal fun formatDuration(milliseconds: Long): String {
-    val totalMinutes = (milliseconds / 60_000).coerceAtLeast(0)
-    val hours = totalMinutes / 60
-    val minutes = totalMinutes % 60
-    return if (hours > 0) "${hours} 小時 ${minutes} 分" else "${minutes} 分鐘"
-}
 
 private fun formatDateTime(timestamp: Long): String =
     SimpleDateFormat("M月d日 HH:mm", Locale.TAIWAN).format(Date(timestamp))
