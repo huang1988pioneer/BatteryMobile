@@ -16,6 +16,17 @@ class ReadingsTest {
         assertNull(percentage(0, 0))
     }
 
+    @Test fun reservesFullForTheActualMaximum() {
+        assertEquals(99, percentage(199, 200))
+        assertEquals(99, percentage(Int.MAX_VALUE - 1, Int.MAX_VALUE))
+        assertEquals(100, percentage(Int.MAX_VALUE, Int.MAX_VALUE))
+    }
+
+    @Test fun reservesEmptyForZeroCharge() {
+        assertEquals(1, percentage(1, 1000))
+        assertEquals(0, percentage(0, 1000))
+    }
+
     @Test fun distinguishesMissingSensorsFromFreezing() {
         assertNull(temperature(Int.MIN_VALUE))
         assertNull(voltage(0))

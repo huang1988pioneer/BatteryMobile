@@ -6,8 +6,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.transformLatest
 
-internal fun percentage(level: Int, scale: Int): Int? =
-    if (scale > 0 && level in 0..scale) (level * 100.0 / scale).roundToInt() else null
+internal fun percentage(level: Int, scale: Int): Int? = when {
+    scale <= 0 || level !in 0..scale -> null
+    level == 0 -> 0
+    level == scale -> 100
+    else -> (level * 100.0 / scale).roundToInt().coerceIn(1, 99)
+}
 
 internal fun temperature(raw: Int): Float? = raw.takeUnless { it == Int.MIN_VALUE }?.div(10f)
 internal fun voltage(raw: Int): Float? = raw.takeIf { it > 0 }?.div(1000f)
